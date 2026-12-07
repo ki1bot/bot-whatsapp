@@ -2,6 +2,7 @@ import pino from "pino";
 import qrcode from "qrcode-terminal";
 import makeWASocket, {
   DisconnectReason,
+  fetchLatestWaWebVersion,
   jidNormalizedUser,
   useMultiFileAuthState,
 } from "@whiskeysockets/baileys";
@@ -9,12 +10,22 @@ import { settings } from "./config.js";
 import { delivery } from "./repositories/delivery.js";
 import { routeCommand } from "./commands/index.js";
 
+const MAX_RECONNECT_ATTEMPTS = 8;
+const MIN_RECONNECT_DELAY = 3000;
+const MAX_RECONNECT_DELAY = 120000;
+const VERSION_ERROR_DELAY = 15000;
+
+const logger = pino({ level: "error" });
+
 let currentSocket = null;
 let activeSocket = null;
 let reconnectTimer = null;
+let reconnectAttempts = 0;
 let connecting = false;
 let stopped = false;
+let cachedVersion = null;
 let readyCallback = () => {};
+let pendingCreds = Promise.resolve();
 
 const knownChats = new Map();
 
@@ -163,6 +174,62 @@ function createMessageContent(content) {
   throw new Error("Jenis pesan WhatsApp tidak didukung.");
 }
 
+function isValidVersion(version) {
+  return (
+    Array.isArray(version) &&
+    version.length === 3 &&
+    version.every((value) => Number.isSafeInteger(value) && value > 0)
+  );
+}
+
+async function resolveWhatsAppVersion() {
+  if (isValidVersion(cachedVersion)) {
+    console.log(
+      `[VERSI] Menggunakan cache WhatsApp Web ${cachedVersion.join(".")}.`,
+    );
+
+    return cachedVersion;
+  }
+
+  console.log("[VERSI] Mengambil versi WhatsApp Web terbaru...");
+
+  const result = await fetchLatestWaWebVersion({
+    signal: AbortSignal.timeout(15000),
+  });
+
+  if (!result?.isLatest || !isValidVersion(result.version)) {
+    throw new Error("Gagal memperoleh versi WhatsApp Web yang valid.");
+  }
+
+  cachedVersion = [...result.version];
+
+  console.log(
+    `[VERSI] WhatsApp Web ${cachedVersion.join(".")} berhasil diperoleh.`,
+  );
+
+  return cachedVersion;
+}
+
+function getDisconnectCode(error) {
+  const rawCode =
+    error?.output?.statusCode ?? error?.data?.reason ?? error?.statusCode;
+
+  const code = Number(rawCode);
+
+  return Number.isInteger(code) && code > 0 ? code : null;
+}
+
+function stopReconnect(message) {
+  stopped = true;
+
+  if (reconnectTimer) {
+    clearTimeout(reconnectTimer);
+    reconnectTimer = null;
+  }
+
+  console.error(`[KONEKSI] ${message}`);
+}
+
 export async function sendToNumber(phone, content) {
   if (!settings.allowed.includes(phone)) {
     throw new Error("Nomor tujuan tidak diizinkan.");
@@ -189,8 +256,11 @@ export async function sendToNumber(phone, content) {
     }
   }
 
-  const message = createMessageContent(content);
+  if (sock !== activeSocket || sock !== currentSocket) {
+    throw new Error("Koneksi WhatsApp berubah sebelum pesan dikirim.");
+  }
 
+  const message = createMessageContent(content);
   const result = await sock.sendMessage(target, message);
 
   if (!result?.key?.id) {
@@ -227,9 +297,7 @@ async function processMessage(sock, message) {
     return;
   }
 
-  const answer = routeCommand(text);
-
-  if (!answer) {
+  if (sock !== activeSocket || sock !== currentSocket) {
     return;
   }
 
@@ -249,9 +317,18 @@ async function processMessage(sock, message) {
     return;
   }
 
+  const answer = routeCommand(text);
+
+  if (!answer) {
+    return;
+  }
+
   knownChats.set(sender.phone, sender.chat);
 
-  const commandName = text.trim().toLowerCase().replace(/\s+/g, " ");
+  const commandName = text
+    .trim()
+    .toLowerCase()
+    .split(/[\s|]+/)[0];
 
   console.log(`[PERINTAH] ${commandName} dari nomor terdaftar.`);
 
@@ -262,15 +339,108 @@ async function processMessage(sock, message) {
   }
 }
 
-function scheduleReconnect() {
+function scheduleReconnect(code = null) {
   if (stopped || reconnectTimer) {
     return;
   }
 
+  if (reconnectAttempts >= MAX_RECONNECT_ATTEMPTS) {
+    stopReconnect(
+      `Batas ${MAX_RECONNECT_ATTEMPTS} percobaan tercapai. Periksa log dan restart bot secara manual.`,
+    );
+
+    return;
+  }
+
+  reconnectAttempts += 1;
+
+  let delay = Math.min(
+    MIN_RECONNECT_DELAY * 2 ** (reconnectAttempts - 1),
+    MAX_RECONNECT_DELAY,
+  );
+
+  if (code === 405) {
+    delay = Math.max(delay, VERSION_ERROR_DELAY);
+  }
+
+  if (code === DisconnectReason.restartRequired) {
+    delay = 1000;
+  }
+
+  console.log(
+    `[KONEKSI] Reconnect ${reconnectAttempts}/${MAX_RECONNECT_ATTEMPTS} dalam ${delay / 1000} detik.`,
+  );
+
   reconnectTimer = setTimeout(() => {
     reconnectTimer = null;
     void connect();
-  }, 3000);
+  }, delay);
+}
+
+function handleDisconnect(sock, error) {
+  if (currentSocket !== sock) {
+    return;
+  }
+
+  activeSocket = null;
+  currentSocket = null;
+  knownChats.clear();
+
+  const code = getDisconnectCode(error);
+  const reason = error?.message ?? "Alasan tidak diketahui";
+
+  console.warn(`[KONEKSI] Terputus (${code ?? "tanpa kode"}): ${reason}`);
+
+  if (stopped) {
+    return;
+  }
+
+  switch (code) {
+    case DisconnectReason.loggedOut:
+      stopReconnect("Sesi logout. Perangkat perlu ditautkan kembali.");
+      return;
+
+    case DisconnectReason.connectionReplaced:
+      stopReconnect(
+        "Koneksi digantikan oleh sesi lain. Pastikan hanya satu instance bot yang aktif.",
+      );
+      return;
+
+    case DisconnectReason.badSession:
+      stopReconnect(
+        "Sesi autentikasi bermasalah. Periksa folder auth dan lakukan penautan ulang bila diperlukan.",
+      );
+      return;
+
+    case DisconnectReason.forbidden:
+      stopReconnect(
+        "Koneksi ditolak oleh WhatsApp. Periksa status akun sebelum mencoba kembali.",
+      );
+      return;
+
+    case DisconnectReason.multideviceMismatch:
+      stopReconnect(
+        "Konfigurasi perangkat tertaut tidak sesuai. Periksa sesi WhatsApp.",
+      );
+      return;
+
+    case DisconnectReason.restartRequired:
+      console.log("[KONEKSI] WhatsApp meminta socket dimulai ulang.");
+      break;
+
+    case 405:
+      cachedVersion = null;
+
+      console.warn(
+        "[VERSI] Versi protokol atau handshake ditolak. Versi WhatsApp Web akan diambil ulang.",
+      );
+      break;
+
+    default:
+      break;
+  }
+
+  scheduleReconnect(code);
 }
 
 async function connect() {
@@ -281,31 +451,62 @@ async function connect() {
   connecting = true;
 
   try {
+    await pendingCreds;
+
+    const version = await resolveWhatsAppVersion();
+
     const { state, saveCreds } = await useMultiFileAuthState(
       settings.authDirectory,
     );
 
+    if (stopped) {
+      return;
+    }
+
+    console.log("[KONEKSI] Memulai koneksi WhatsApp...");
+
     const sock = makeWASocket({
+      version,
       auth: state,
-      logger: pino({ level: "silent" }),
+      logger,
       markOnlineOnConnect: false,
+      syncFullHistory: false,
+      connectTimeoutMs: 60000,
+      keepAliveIntervalMs: 30000,
+      defaultQueryTimeoutMs: 60000,
     });
 
     currentSocket = sock;
 
-    sock.ev.on("creds.update", saveCreds);
-
-    sock.ev.on("connection.update", (update) => {
+    sock.ev.on("creds.update", () => {
       if (currentSocket !== sock) {
         return;
       }
 
+      pendingCreds = pendingCreds
+        .then(() => saveCreds())
+        .catch((error) => {
+          console.error("[AUTH] Gagal menyimpan sesi:", error.message);
+        });
+    });
+
+    sock.ev.on("connection.update", (update) => {
+      if (currentSocket !== sock || stopped) {
+        return;
+      }
+
+      if (update.connection === "connecting") {
+        console.log("[KONEKSI] Menghubungkan ke server WhatsApp...");
+      }
+
       if (update.qr) {
         console.log(
-          "Scan QR di WhatsApp > Perangkat tertaut > Tautkan perangkat.",
+          "[AUTH] Scan QR di WhatsApp > Perangkat tertaut > Tautkan perangkat.",
         );
 
-        qrcode.generate(update.qr, { small: true });
+        qrcode.generate(update.qr, {
+          small: true,
+        });
       }
 
       if (update.connection === "open") {
@@ -316,47 +517,40 @@ async function connect() {
             }
 
             activeSocket = sock;
+            reconnectAttempts = 0;
 
-            console.log("WhatsApp terhubung.");
+            console.log("[KONEKSI] WhatsApp berhasil terhubung.");
 
-            void readyCallback();
+            console.log("[BOT] Siap menerima perintah dan mengirim pengingat.");
+
+            void Promise.resolve()
+              .then(() => readyCallback())
+              .catch((error) => {
+                console.error("[SCHEDULER]", error.message);
+              });
           })
           .catch((error) => {
-            console.error("[AKUN]", error.message);
+            if (currentSocket !== sock) {
+              return;
+            }
 
-            stopped = true;
+            activeSocket = null;
+            currentSocket = null;
+            knownChats.clear();
+
+            stopReconnect(`[AKUN] ${error.message}`);
+
             sock.end(error);
-            process.exit(1);
           });
       }
 
       if (update.connection === "close") {
-        activeSocket = null;
-        currentSocket = null;
-        knownChats.clear();
-
-        const code = update.lastDisconnect?.error?.output?.statusCode;
-
-        if (code === DisconnectReason.loggedOut) {
-          stopped = true;
-
-          console.error(
-            "[KONEKSI] Sesi logout. Perlu tautkan kembali perangkat.",
-          );
-
-          process.exit(1);
-        } else if (!stopped) {
-          console.warn(
-            `[KONEKSI] Terputus (${code ?? "tanpa kode"}), menghubungkan ulang...`,
-          );
-
-          scheduleReconnect();
-        }
+        handleDisconnect(sock, update.lastDisconnect?.error);
       }
     });
 
     sock.ev.on("messages.upsert", (event) => {
-      if (event.type !== "notify") {
+      if (event.type !== "notify" || sock !== activeSocket) {
         return;
       }
 
@@ -368,6 +562,10 @@ async function connect() {
     });
 
     sock.ev.on("call", (calls) => {
+      if (sock !== activeSocket) {
+        return;
+      }
+
       for (const call of calls) {
         if (call.status !== "offer") {
           continue;
@@ -384,16 +582,32 @@ async function connect() {
       }
     });
   } catch (error) {
-    console.error("[KONEKSI]", error.message);
+    console.error("[KONEKSI] Gagal memulai koneksi:", error.message);
 
+    const sock = currentSocket;
+
+    activeSocket = null;
     currentSocket = null;
-    scheduleReconnect();
+    knownChats.clear();
+
+    if (sock) {
+      try {
+        sock.end(error);
+      } catch (closeError) {
+        console.error("[KONEKSI] Gagal menutup socket:", closeError.message);
+      }
+    }
+
+    scheduleReconnect(getDisconnectCode(error));
   } finally {
     connecting = false;
   }
 }
 
 export function startWhatsApp(callback) {
-  readyCallback = callback;
+  if (typeof callback === "function") {
+    readyCallback = callback;
+  }
+
   void connect();
 }
