@@ -2,18 +2,31 @@ import { schedules } from "../repositories/schedules.js";
 import { days, isClock, nowWib, parseDay } from "../time.js";
 
 const kinds = ["kuliah", "asisten", "praktikum", "lainnya"];
+
 const usage =
-  "/jadwal tambah | asisten | Asisten Laboratorium Informatika | Senin | 07:30 | 09:30 | Kalimalang | Online | Asisten Ngajar Online/Daring";
+  "jadwal tambah | asisten | Asisten Laboratorium Informatika | Senin | 07:30 | 09:30 | Kalimalang | Online | Asisten Ngajar Online/Daring";
+
 const validId = (raw) =>
   /^\d+$/.test(raw) && Number.isSafeInteger(Number(raw)) && Number(raw) > 0;
 
 function defaultActivityType(kind, title, room) {
-  if (kind === "kuliah") return "Mata Kuliah";
-  if (kind === "praktikum") return "Praktikum Offline/Luring";
+  if (kind === "kuliah") {
+    return "Mata Kuliah";
+  }
+
+  if (kind === "praktikum") {
+    return "Praktikum Offline/Luring";
+  }
 
   if (kind === "asisten") {
-    if (/jaga/i.test(title)) return "Asisten Jaga/Penilaian";
-    if (/online/i.test(room)) return "Asisten Ngajar Online/Daring";
+    if (/jaga/i.test(title)) {
+      return "Asisten Jaga/Penilaian";
+    }
+
+    if (/online/i.test(room)) {
+      return "Asisten Ngajar Online/Daring";
+    }
+
     return "Asisten Ngajar Offline/Luring";
   }
 
@@ -29,6 +42,7 @@ function parseDetails(raw, previous = null) {
 
   const [kindRaw, title, day, start, end, location, givenRoom, givenType] =
     parts;
+
   const kind = kindRaw.toLowerCase();
   const weekday = parseDay(day);
   const room = givenRoom ?? previous?.room ?? "-";
@@ -95,27 +109,29 @@ export function listSchedules(weekday = null) {
 export function handleSchedules(input) {
   const lower = input.trim().toLowerCase().replace(/\s+/g, " ");
 
-  if (["/jadwal", "/jadwal minggu"].includes(lower)) {
+  if (["jadwal", "jadwal minggu", "jadwal mingguan"].includes(lower)) {
     return listSchedules();
   }
 
-  if (["/hariini", "/jadwal hariini", "/jadwal hari ini"].includes(lower)) {
+  if (
+    ["hariini", "hari ini", "jadwal hariini", "jadwal hari ini"].includes(lower)
+  ) {
     return listSchedules(nowWib().weekday);
   }
 
-  if (["/besok", "/jadwal besok"].includes(lower)) {
+  if (["besok", "jadwal besok"].includes(lower)) {
     return listSchedules(nowWib().plus({ days: 1 }).weekday);
   }
 
   const byDay = lower.match(
-    /^\/jadwal\s+(senin|selasa|rabu|kamis|jumat|sabtu|minggu)$/,
+    /^jadwal\s+(?:hari\s+)?(senin|selasa|rabu|kamis|jumat|sabtu|minggu)$/,
   );
 
   if (byDay) {
     return listSchedules(parseDay(byDay[1]));
   }
 
-  const add = input.match(/^\/jadwal\s+tambah\s*\|\s*(.*)$/i);
+  const add = input.match(/^jadwal\s+tambah\s*\|\s*(.*)$/i);
 
   if (add) {
     const detail = parseDetails(add[1]);
@@ -137,11 +153,11 @@ export function handleSchedules(input) {
       `Ruang: ${detail.room}`,
       `Jenis: ${detail.activity_type}`,
       "",
-      "Pengingat H-3, H-2, H-1, H-12 jam, dan H-30 menit aktif.",
+      "Pengingat hanya dikirim pada H-1 (24 jam sebelum kegiatan).",
     ].join("\n");
   }
 
-  const edit = input.match(/^\/jadwal\s+ubah\s+(\d+)\s*\|\s*(.*)$/i);
+  const edit = input.match(/^jadwal\s+ubah\s+(\d+)\s*\|\s*(.*)$/i);
 
   if (edit) {
     if (!validId(edit[1])) {
@@ -152,13 +168,13 @@ export function handleSchedules(input) {
     const previous = schedules.get(id);
 
     if (!previous) {
-      return `Jadwal #${id} tidak ditemukan. Periksa ID melalui /jadwal.`;
+      return `Jadwal #${id} tidak ditemukan. Periksa ID melalui jadwal.`;
     }
 
     const detail = parseDetails(edit[2], previous);
 
     if (!detail) {
-      return `Format perubahan belum sesuai. Contoh:\n/jadwal ubah ${id} | asisten | Asisten Laboratorium Informatika | Senin | 07:30 | 09:30 | Kalimalang | Online | Asisten Ngajar Online/Daring`;
+      return `Format perubahan belum sesuai. Contoh:\njadwal ubah ${id} | asisten | Asisten Laboratorium Informatika | Senin | 07:30 | 09:30 | Kalimalang | Online | Asisten Ngajar Online/Daring`;
     }
 
     return schedules.edit(id, detail)
@@ -166,7 +182,7 @@ export function handleSchedules(input) {
       : "Jadwal tidak berhasil diubah.";
   }
 
-  const remove = input.match(/^\/jadwal\s+hapus\s+(\d+)$/i);
+  const remove = input.match(/^jadwal\s+hapus\s+(\d+)$/i);
 
   if (remove) {
     if (!validId(remove[1])) {
@@ -178,8 +194,8 @@ export function handleSchedules(input) {
       : "Jadwal tidak ditemukan.";
   }
 
-  if (/^\/jadwal\b/i.test(input)) {
-    return `Perintah jadwal belum sesuai. Contoh:\n${usage}\n/jadwal ubah 1 | asisten | Asisten Laboratorium Informatika | Senin | 07:30 | 09:30 | Kalimalang | Online | Asisten Ngajar Online/Daring\n/jadwal hapus 1`;
+  if (/^jadwal\s+(?:tambah|ubah|hapus)(?:\s+\d+)?$/i.test(input)) {
+    return `Perintah jadwal belum sesuai. Contoh:\n${usage}\njadwal ubah 1 | asisten | Asisten Laboratorium Informatika | Senin | 07:30 | 09:30 | Kalimalang | Online | Asisten Ngajar Online/Daring\njadwal hapus 1`;
   }
 
   return null;

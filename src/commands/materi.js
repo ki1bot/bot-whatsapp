@@ -4,7 +4,7 @@ const DRIVE_FOLDER_URL =
 export function handleMateriCommand(input) {
   const command = input.trim().toLowerCase().replace(/\s+/g, " ");
 
-  if (command === "/materi") {
+  if (command === "materi") {
     return [
       "*MATERI KULIAH SEMESTER 5*",
       "",
@@ -15,15 +15,6 @@ export function handleMateriCommand(input) {
       "Silakan buka tautan tersebut untuk melihat materi yang tersedia.",
       "",
       "Semangat belajarnya!",
-    ].join("\n");
-  }
-
-  if (command.startsWith("/materi ")) {
-    return [
-      "Perintah materi belum sesuai.",
-      "",
-      "Untuk melihat tautan Google Drive, cukup ketik:",
-      "/materi",
     ].join("\n");
   }
 

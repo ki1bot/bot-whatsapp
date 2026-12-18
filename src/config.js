@@ -4,15 +4,21 @@ import { fileURLToPath } from "node:url";
 import { config } from "dotenv";
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
+
 config({ path: join(root, ".env"), quiet: true });
 
 export function normalizePhone(value) {
   let phone = String(value ?? "").replace(/\D/g, "");
-  if (phone.startsWith("0")) phone = `62${phone.slice(1)}`;
+
+  if (phone.startsWith("0")) {
+    phone = `62${phone.slice(1)}`;
+  }
+
   return phone;
 }
 
 const phone = normalizePhone(process.env.WHATSAPP_NUMBER);
+
 const allowed = [
   ...new Set(
     (process.env.ALLOWED_NUMBERS ?? "")
@@ -24,6 +30,7 @@ const allowed = [
 
 const dailySummaryTime = process.env.DAILY_SUMMARY_TIME ?? "07:00";
 const tiktokStreakTime = process.env.TIKTOK_STREAK_TIME ?? "22:00";
+
 const clockPattern = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 
 if (!/^62[1-9]\d{7,11}$/.test(phone)) {
@@ -54,8 +61,15 @@ if (!clockPattern.test(tiktokStreakTime)) {
 const authDirectory = join(root, "auth", phone);
 const dataDirectory = join(root, "data");
 
-mkdirSync(authDirectory, { recursive: true, mode: 0o700 });
-mkdirSync(dataDirectory, { recursive: true, mode: 0o700 });
+mkdirSync(authDirectory, {
+  recursive: true,
+  mode: 0o700,
+});
+
+mkdirSync(dataDirectory, {
+  recursive: true,
+  mode: 0o700,
+});
 
 export const settings = {
   root,
@@ -66,5 +80,5 @@ export const settings = {
   timezone: "Asia/Jakarta",
   dailySummaryTime,
   tiktokStreakTime,
-  reminderOffsets: [72, 48, 24, 12, 0.5],
+  reminderHours: 24,
 };

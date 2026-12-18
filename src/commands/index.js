@@ -8,49 +8,51 @@ import { handleMateriCommand } from "./materi.js";
 import { handleGambarCommand } from "./gambar.js";
 
 export function helpText() {
-  const exampleDate = nowWib().plus({ days: 14 }).toFormat("dd-MM-yyyy");
+  const date = nowWib().plus({ days: 14 }).toFormat("dd-MM-yyyy");
 
   return [
-    "Halo! Aku bot pengingat jadwal dan deadline kamu.",
+    "*MENU BOT*",
+    "Ketik langsung salah satu perintah di bawah ini.",
     "",
-    "INFORMASI DAN PANDUAN",
-    "/info",
-    "/info jadwal",
-    "/info tugas",
-    "/info tambah",
-    "/info ubah",
-    "/info hapus",
+    "*Panduan*",
+    "info",
+    "info jadwal",
+    "info tugas",
+    "info tambah",
+    "info ubah",
+    "info hapus",
     "",
-    "JADWAL",
-    "/jadwal",
-    "/hariini",
-    "/besok",
-    "/jadwal senin",
-    "/gambar jadwal",
-    "/jadwal tambah | asisten | Jaga Lab | Senin | 07:30 | 09:30 | Kalimalang | Online | Asisten Ngajar Online/Daring",
-    "/jadwal ubah 1 | kuliah | Konsep Data Mining | Selasa | 09:30 | 11:30 | Kalimalang | J1416B | Mata Kuliah",
-    "/jadwal hapus 1",
+    "*Jadwal*",
+    "jadwal",
+    "hariini",
+    "besok",
+    "jadwal senin",
+    "jadwal hari minggu",
+    "gambar jadwal",
+    "jadwal tambah | asisten | Jaga Lab | Senin | 07:30 | 09:30 | Tambun | J322 | Asisten Jaga/Penilaian",
+    "jadwal ubah 1 | kuliah | Konsep Data Mining | Selasa | 09:30 | 11:30 | Kalimalang | J1416B | Mata Kuliah",
+    "jadwal hapus 1",
     "",
-    "MATERI KULIAH",
-    "/materi",
+    "*Materi kuliah*",
+    "materi",
     "",
-    "DEADLINE",
-    "/tugas",
-    "/deadline",
-    `/tugas tambah | Basis Data | Membuat ERD | ${exampleDate} 23:59`,
-    `/tugas ubah 1 | Basis Data | Revisi ERD | ${exampleDate} 23:59`,
-    "/tugas selesai 1",
-    "/tugas hapus 1",
+    "*Tugas*",
+    "tugas",
+    "deadline",
+    `tugas tambah | Basis Data | Membuat ERD | ${date} 23:59`,
+    `tugas ubah 1 | Basis Data | Revisi ERD | ${date} 23:59`,
+    "tugas selesai 1",
+    "tugas hapus 1",
     "",
-    "LAINNYA",
-    "/ringkasan",
-    "/ping",
-    "/bantuan",
+    "*Lainnya*",
+    "ringkasan",
+    "ping",
+    "bantuan",
     "",
-    "PENGINGAT OTOMATIS",
-    "Jadwal dan tugas: H-3, H-2, H-1, H-12 jam, dan H-30 menit.",
-    `Ringkasan harian: ${settings.dailySummaryTime} WIB.`,
-    `Streak api TikTok: setiap hari pukul ${settings.tiktokStreakTime} WIB.`,
+    "*Pengingat otomatis*",
+    "Jadwal dan tugas hanya diingatkan pada H-1 (24 jam sebelumnya).",
+    `Ringkasan harian pukul ${settings.dailySummaryTime} WIB.`,
+    `Streak TikTok pukul ${settings.tiktokStreakTime} WIB.`,
   ].join("\n");
 }
 
@@ -87,63 +89,29 @@ export function routeCommand(text) {
   const input = text.trim();
   const lower = input.toLowerCase().replace(/\s+/g, " ");
 
-  if (
-    [
-      "halo",
-      "hai",
-      "hi",
-      "menu",
-      "/menu",
-      "/start",
-      "/help",
-      "bantuan",
-      "/bantuan",
-    ].includes(lower)
-  ) {
-    return helpText();
+  switch (lower) {
+    case "halo":
+    case "hai":
+    case "hi":
+    case "menu":
+    case "start":
+    case "help":
+    case "bantuan":
+      return helpText();
+
+    case "ping":
+      return `Halo! Aku aktif dan siap membantu. Sekarang ${nowWib().toFormat("dd-MM-yyyy HH:mm")} WIB.`;
+
+    case "ringkasan":
+      return summaryText();
+
+    default:
+      return (
+        handleGambarCommand(input) ??
+        handleMateriCommand(input) ??
+        handleInfoCommand(input) ??
+        handleSchedules(input) ??
+        handleTasks(input)
+      );
   }
-
-  if (lower === "/ping") {
-    return `Halo! Aku aktif dan siap membantu. Sekarang ${nowWib().toFormat("dd-MM-yyyy HH:mm")} WIB.`;
-  }
-
-  if (lower === "/ringkasan") {
-    return summaryText();
-  }
-
-  const gambarAnswer = handleGambarCommand(input);
-
-  if (gambarAnswer !== null) {
-    return gambarAnswer;
-  }
-
-  const materiAnswer = handleMateriCommand(input);
-
-  if (materiAnswer !== null) {
-    return materiAnswer;
-  }
-
-  const infoAnswer = handleInfoCommand(input);
-
-  if (infoAnswer !== null) {
-    return infoAnswer;
-  }
-
-  const scheduleAnswer = handleSchedules(input);
-
-  if (scheduleAnswer !== null) {
-    return scheduleAnswer;
-  }
-
-  const taskAnswer = handleTasks(input);
-
-  if (taskAnswer !== null) {
-    return taskAnswer;
-  }
-
-  if (input.startsWith("/")) {
-    return "Maaf, perintah itu belum aku kenal. Ketik /bantuan atau /info untuk melihat panduan.";
-  }
-
-  return null;
 }

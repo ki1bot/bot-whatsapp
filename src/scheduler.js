@@ -6,14 +6,16 @@ import { tasks } from "./repositories/tasks.js";
 import { delivery } from "./repositories/delivery.js";
 import { summaryText } from "./commands/index.js";
 
-function offsetName(hours) {
-  if (hours === 0.5) return "H-30 menit";
-  if (hours === 12) return "H-12 jam";
-  return `H-${hours / 24} hari`;
+const hourMs = 3600000;
+const hours = settings.reminderHours;
+
+function inWindow(now, target) {
+  return now >= target && now < target + hourMs;
 }
 
 function timeOnDay(now, clock) {
   const [hour, minute] = clock.split(":").map(Number);
+
   return now.startOf("day").set({ hour, minute }).toMillis();
 }
 
@@ -24,10 +26,13 @@ export function createScheduler(sendToNumber) {
     for (const number of settings.allowed) {
       const key = `v3:${baseKey}:${number}`;
 
-      if (delivery.sent(key)) continue;
+      if (delivery.sent(key)) {
+        continue;
+      }
 
       try {
         await sendToNumber(number, text);
+
         delivery.mark(key);
 
         console.log(`[NOTIFIKASI] ${baseKey} -> ${number.slice(0, 4)}****`);
@@ -40,87 +45,67 @@ export function createScheduler(sendToNumber) {
   }
 
   async function tick() {
-    if (busy) return;
+    if (busy) {
+      return;
+    }
 
     busy = true;
 
     try {
       const now = nowWib();
       const current = now.toMillis();
-      const grace = 60 * 60 * 1000;
 
-      for (const schedule of schedules.all()) {
-        const starts = nextOccurrence(schedule, now);
-        const startMs = starts.toMillis();
+      for (const item of schedules.all()) {
+        const start = nextOccurrence(item, now);
+        const startMs = start.toMillis();
 
-        for (const hours of settings.reminderOffsets) {
-          const reminderAt = startMs - hours * 3600000;
+        if (!inWindow(current, startMs - hours * hourMs)) {
+          continue;
+        }
 
-          if (
-            current < reminderAt ||
-            current >= reminderAt + grace ||
-            current >= startMs
-          ) {
-            continue;
-          }
-
-          const message = [
-            `PENGINGAT JADWAL ${offsetName(hours)}`,
+        await sendReminder(
+          `schedule:${item.id}:${item.updated_at}:${start.toISODate()}:${hours}`,
+          [
+            "PENGINGAT JADWAL H-1",
             "",
-            `Kegiatan: ${schedule.title}`,
-            `Hari: ${days[schedule.weekday - 1]}`,
-            `Jam: ${schedule.start_time}–${schedule.end_time} WIB`,
-            `Lokasi: ${schedule.location}`,
-            `Ruang: ${schedule.room}`,
-            `Jenis: ${schedule.activity_type}`,
+            `Kegiatan: ${item.title}`,
+            `Hari: ${days[item.weekday - 1]}`,
+            `Jam: ${item.start_time}–${item.end_time} WIB`,
+            `Lokasi: ${item.location}`,
+            `Ruang: ${item.room}`,
+            `Jenis: ${item.activity_type}`,
             `Mulai: ${dateLabel(startMs)}`,
             "",
             "Jangan lupa persiapkan kegiatanmu, ya.",
-          ].join("\n");
-
-          await sendReminder(
-            `schedule:${schedule.id}:${schedule.updated_at}:${starts.toISODate()}:${hours}`,
-            message,
-          );
-        }
+          ].join("\n"),
+        );
       }
 
       for (const task of tasks.active()) {
-        if (task.due_at <= current) continue;
+        if (!inWindow(current, task.due_at - hours * hourMs)) {
+          continue;
+        }
 
-        for (const hours of settings.reminderOffsets) {
-          const reminderAt = task.due_at - hours * 3600000;
-
-          if (current < reminderAt || current >= reminderAt + grace) {
-            continue;
-          }
-
-          const message = [
-            `PENGINGAT DEADLINE ${offsetName(hours)}`,
+        await sendReminder(
+          `task:${task.id}:${task.due_at}:${hours}`,
+          [
+            "PENGINGAT DEADLINE H-1",
             "",
             `Mata kuliah: ${task.course}`,
             `Tugas: ${task.title}`,
             `Deadline: ${dateLabel(task.due_at)}`,
             "",
-            `Kalau sudah dikumpulkan, kirim /tugas selesai ${task.id}.`,
-          ].join("\n");
-
-          await sendReminder(
-            `task:${task.id}:${task.due_at}:${hours}`,
-            message,
-          );
-        }
+            "Kalau sudah dikumpulkan, kirim",
+            `tugas selesai ${task.id}`,
+          ].join("\n"),
+        );
       }
 
-      const summaryAt = timeOnDay(now, settings.dailySummaryTime);
-
-      if (current >= summaryAt && current < summaryAt + grace) {
+      if (inWindow(current, timeOnDay(now, settings.dailySummaryTime))) {
         await sendReminder(`summary:${now.toISODate()}`, summaryText());
       }
 
-      const streakAt = timeOnDay(now, settings.tiktokStreakTime);
-
-      if (current >= streakAt && current < streakAt + grace) {
+      if (inWindow(current, timeOnDay(now, settings.tiktokStreakTime))) {
         await sendReminder(
           `tiktok-streak:${now.toISODate()}`,
           [

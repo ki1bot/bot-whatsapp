@@ -12,8 +12,8 @@ const IMAGE_CAPTION = [
   "Informasi pada gambar meliputi:",
   "Hari, nama kegiatan, jam, lokasi, ruang, dan jenis kegiatan.",
   "",
-  "Gunakan /jadwal untuk melihat seluruh jadwal dalam bentuk teks.",
-  "Gunakan /hariini untuk melihat jadwal hari ini.",
+  "Gunakan jadwal untuk melihat seluruh jadwal dalam bentuk teks.",
+  "Gunakan hariini untuk melihat jadwal hari ini.",
   "",
   "Semoga kegiatanmu berjalan lancar!",
 ].join("\n");
@@ -21,7 +21,7 @@ const IMAGE_CAPTION = [
 export function handleGambarCommand(input) {
   const command = input.trim().toLowerCase().replace(/\s+/g, " ");
 
-  if (command === "/gambar jadwal") {
+  if (command === "gambar jadwal") {
     try {
       const file = statSync(IMAGE_PATH);
 
@@ -47,12 +47,8 @@ export function handleGambarCommand(input) {
     };
   }
 
-  if (command === "/gambar" || command.startsWith("/gambar ")) {
-    return [
-      "Untuk mendapatkan foto jadwal semester 5, ketik:",
-      "",
-      "/gambar jadwal",
-    ].join("\n");
+  if (command === "gambar") {
+    return "Untuk melihat foto jadwal semester 5, ketik gambar jadwal.";
   }
 
   return null;

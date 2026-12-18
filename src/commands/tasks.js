@@ -1,7 +1,7 @@
 import { tasks } from "../repositories/tasks.js";
 import { dateLabel, parseDeadline } from "../time.js";
 
-const usage = "/tugas tambah | Mata Kuliah | Nama Tugas | DD-MM-YYYY HH:mm";
+const usage = "tugas tambah | Mata Kuliah | Nama Tugas | DD-MM-YYYY HH:mm";
 
 const validId = (raw) =>
   /^\d+$/.test(raw) && Number.isSafeInteger(Number(raw)) && Number(raw) > 0;
@@ -25,14 +25,18 @@ function parseDetails(text) {
     return null;
   }
 
-  return { course, title, dueAt };
+  return {
+    course,
+    title,
+    dueAt,
+  };
 }
 
 export function listTasks() {
   const rows = tasks.active();
 
   if (!rows.length) {
-    return "Belum ada deadline tugas yang aktif. Kamu bisa menambahkannya dengan /tugas tambah.";
+    return "Belum ada deadline tugas yang aktif. Kamu bisa menambahkannya dengan tugas tambah.";
   }
 
   const detail = rows.slice(0, 20).map((task) => {
@@ -45,11 +49,11 @@ export function listTasks() {
 }
 
 export function handleTasks(input) {
-  if (/^\/(tugas|deadline|prioritas)$/.test(input)) {
+  if (/^(tugas|deadline|prioritas)$/i.test(input)) {
     return listTasks();
   }
 
-  const add = input.match(/^\/(?:tugas\s+tambah|tambah)\s*\|\s*(.*)$/i);
+  const add = input.match(/^(?:tugas\s+tambah|tambah)\s*\|\s*(.*)$/i);
 
   if (add) {
     const detail = parseDetails(add[1]);
@@ -68,17 +72,17 @@ export function handleTasks(input) {
       `Tugas: ${detail.title}`,
       `Deadline: ${dateLabel(detail.dueAt)}`,
       "",
-      "Pengingat H-3, H-2, H-1, H-12 jam, dan H-30 menit sudah disiapkan.",
+      "Pengingat hanya dikirim pada H-1 (24 jam sebelum deadline).",
     ].join("\n");
   }
 
-  const edit = input.match(/^\/tugas\s+ubah\s+(\d+)\s*\|\s*(.*)$/i);
+  const edit = input.match(/^tugas\s+ubah\s+(\d+)\s*\|\s*(.*)$/i);
 
   if (edit) {
     const detail = parseDetails(edit[2]);
 
     if (!validId(edit[1]) || !detail) {
-      return "Format: /tugas ubah 1 | Basis Data | Revisi ERD | 28-10-2026 23:59";
+      return "Format: tugas ubah 1 | Mata Kuliah | Nama Tugas | DD-MM-YYYY HH:mm";
     }
 
     const item = tasks.get(Number(edit[1]));
@@ -92,7 +96,7 @@ export function handleTasks(input) {
     return `Tugas #${item.id} berhasil diperbarui. Deadline terbaru: ${dateLabel(detail.dueAt)}.`;
   }
 
-  const finish = input.match(/^\/(?:tugas\s+selesai|selesai)\s+(\d+)$/i);
+  const finish = input.match(/^(?:tugas\s+selesai|selesai)\s+(\d+)$/i);
 
   if (finish) {
     if (!validId(finish[1])) {
@@ -104,7 +108,7 @@ export function handleTasks(input) {
       : "Tugas tersebut tidak ditemukan atau sudah selesai.";
   }
 
-  const remove = input.match(/^\/tugas\s+hapus\s+(\d+)$/i);
+  const remove = input.match(/^tugas\s+hapus\s+(\d+)$/i);
 
   if (remove) {
     if (!validId(remove[1])) {
@@ -116,8 +120,12 @@ export function handleTasks(input) {
       : "ID tugas tidak ditemukan.";
   }
 
-  if (/^\/(tugas|tambah|selesai)\b/i.test(input)) {
-    return `Perintah tugas belum sesuai.\n${usage}\n/tugas ubah 1 | Mata Kuliah | Nama Tugas | DD-MM-YYYY HH:mm\n/tugas selesai 1\n/tugas hapus 1`;
+  if (
+    /^(?:tugas\s+(?:tambah|selesai|ubah|hapus)|tambah|selesai)(?:\s+\d+)?$/i.test(
+      input,
+    )
+  ) {
+    return `Perintah tugas belum sesuai.\n${usage}\ntugas ubah 1 | Mata Kuliah | Nama Tugas | DD-MM-YYYY HH:mm\ntugas selesai 1\ntugas hapus 1`;
   }
 
   return null;

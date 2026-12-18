@@ -185,6 +185,7 @@ const semesterFiveSchedules = [
 
 export function seedSchedules() {
   const marker = "semester5_activity_type_from_excel_20261020_v1";
+
   const hasMarker = db.prepare("SELECT 1 FROM app_meta WHERE key = ?");
 
   if (hasMarker.get(marker)) {
@@ -195,9 +196,9 @@ export function seedSchedules() {
     const existing = db
       .prepare(
         `
-      SELECT * FROM schedules
-      ORDER BY weekday, start_time, id
-    `,
+          SELECT * FROM schedules
+          ORDER BY weekday, start_time, id
+        `,
       )
       .all();
 
@@ -219,6 +220,7 @@ export function seedSchedules() {
 
     let updated = 0;
     let added = 0;
+
     const timestamp = Date.now();
 
     for (const values of semesterFiveSchedules) {
@@ -257,10 +259,12 @@ export function seedSchedules() {
 
         if (changed) {
           update.run(...values, timestamp, matched.id);
+
           updated += 1;
         }
       } else {
         insert.run(...values, timestamp, timestamp);
+
         added += 1;
       }
     }
@@ -279,14 +283,10 @@ export function seedSchedules() {
 
   const result = apply();
 
-  const count = db
-    .prepare("SELECT COUNT(*) AS total FROM schedules")
-    .get().total;
-
   if (result.remaining > 0) {
     console.warn(
       `[JADWAL] ${result.remaining} jadwal lain dipertahankan. ` +
-        "Periksa /jadwal jika ada kegiatan lama atau tambahan.",
+        "Periksa jadwal jika ada kegiatan lama atau tambahan.",
     );
   }
 }
